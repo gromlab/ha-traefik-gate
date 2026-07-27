@@ -25,12 +25,32 @@ def _is_private(ip_str: str) -> bool:
         return False
 
 
-def _client_ip(request: web.Request) -> str:
-    if real_ip := request.headers.get("X-Real-IP"):
-        return real_ip.strip()
-    if xff := request.headers.get("X-Forwarded-For"):
-        return xff.split(",")[0].strip()
-    return request.remote or ""
+def _trusted_bypass_ip(request: web.Request) -> str | None:
+    """Return a client IP to bypass the gate for, but only if every hop between
+    the real client and this handler is verifiably private.
+
+    This endpoint is only ever meant to be called by our own Traefik instance,
+    over the LAN. `X-Real-IP` is never set by Traefik in this deployment and is
+    trivially forged by any caller, so it is never consulted. `X-Forwarded-For`
+    is only trusted when the direct TCP peer (`request.remote`) is itself
+    private *and* every hop recorded in the header is also private -- a chain
+    relayed through Cloudflare/the public internet will always contain at
+    least one public hop and is correctly rejected, regardless of any
+    private-looking value an external caller injects at the front of their own
+    request's header.
+    """
+    peer = request.remote or ""
+    if not _is_private(peer):
+        return None
+
+    xff = request.headers.get("X-Forwarded-For")
+    if not xff:
+        return peer
+
+    hops = [h.strip() for h in xff.split(",") if h.strip()]
+    if not hops or not all(_is_private(h) for h in hops):
+        return None
+    return hops[0]
 
 
 class ForwardAuthServer:
@@ -66,12 +86,13 @@ class ForwardAuthServer:
         return self._auth(request, "plex")
 
     def _auth(self, request: web.Request, profile: str) -> web.Response:
-        client_ip = _client_ip(request)
+        bypass_ip = _trusted_bypass_ip(request)
 
-        if _is_private(client_ip):
-            _LOGGER.debug("auth profile=%s client=%s bypass=lan", profile, client_ip)
+        if bypass_ip is not None:
+            _LOGGER.debug("auth profile=%s client=%s bypass=lan", profile, bypass_ip)
             return web.Response(status=200, text="ok")
 
+        client_ip = request.remote or "unknown"
         allowed = self._manager.check(profile)
         if allowed:
             _LOGGER.debug("auth profile=%s client=%s decision=allow", profile, client_ip)
