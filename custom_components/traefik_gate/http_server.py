@@ -1,36 +1,15 @@
 """Standalone aiohttp ForwardAuth server on a dedicated port."""
 from __future__ import annotations
 
-import ipaddress
 import logging
 from typing import TYPE_CHECKING
 
 from aiohttp import web
 
-from .const import PRIVATE_CIDRS
-
 if TYPE_CHECKING:
     from . import GateManager
 
 _LOGGER = logging.getLogger(__name__)
-
-_PRIVATE_NETWORKS = [ipaddress.ip_network(cidr) for cidr in PRIVATE_CIDRS]
-
-
-def _is_private(ip_str: str) -> bool:
-    try:
-        ip = ipaddress.ip_address(ip_str.strip())
-        return any(ip in net for net in _PRIVATE_NETWORKS)
-    except ValueError:
-        return False
-
-
-def _client_ip(request: web.Request) -> str:
-    if real_ip := request.headers.get("X-Real-IP"):
-        return real_ip.strip()
-    if xff := request.headers.get("X-Forwarded-For"):
-        return xff.split(",")[0].strip()
-    return request.remote or ""
 
 
 class ForwardAuthServer:
@@ -66,12 +45,12 @@ class ForwardAuthServer:
         return self._auth(request, "plex")
 
     def _auth(self, request: web.Request, profile: str) -> web.Response:
-        client_ip = _client_ip(request)
-
-        if _is_private(client_ip):
-            _LOGGER.debug("auth profile=%s client=%s bypass=lan", profile, client_ip)
-            return web.Response(status=200, text="ok")
-
+        # LAN/Tailscale bypass is handled entirely at the Traefik routing layer
+        # (a higher-priority ClientIP()-matched router with no gate middleware) --
+        # this handler is only ever called for traffic Traefik has already
+        # classified as external, and never needs to determine client origin
+        # itself. See the gromlab Traefik router config for the routing split.
+        client_ip = request.remote or "unknown"
         allowed = self._manager.check(profile)
         if allowed:
             _LOGGER.debug("auth profile=%s client=%s decision=allow", profile, client_ip)
