@@ -4,20 +4,23 @@ Home Assistant custom integration that replaces the `traefik-gate` Docker servic
 
 ## What it does
 
-Exposes two timer-based access profiles — **Protected** and **Plex** — as HA switch entities. When a switch is toggled on, Traefik allows external traffic through for the configured duration. When the timer expires (or the switch is turned off), traffic is blocked. LAN and Tailscale CGNAT addresses bypass the gate automatically.
+Define as many timer-based access gates as you need — each one an HA switch Traefik checks via ForwardAuth before letting external traffic through. When a gate's switch is toggled on, Traefik allows external traffic through for the configured duration. When the timer expires (or the switch is turned off), traffic is blocked. LAN and Tailscale CGNAT addresses bypass the gate automatically, entirely at the Traefik routing layer.
 
-A standalone aiohttp HTTP server listens on a configurable port (default `8082`) and responds to Traefik ForwardAuth calls at `/auth/protected` and `/auth/plex`.
+A standalone aiohttp HTTP server listens on a configurable port (default `8082`) and responds to Traefik ForwardAuth calls at `/auth/<gate_id>` — one URL per gate.
 
 ## Entities
 
+Every gate gets the same standard bundle, grouped under one HA device named after the gate:
+
 | Entity | Type | Description |
 |---|---|---|
-| Protected External Access | Switch | Toggle protected-profile external access |
-| Plex External Access | Switch | Toggle Plex-profile external access |
-| Protected Default Duration | Number | Default session length when switch is turned on (hours) |
-| Plex Default Duration | Number | Default session length when switch is turned on (hours) |
-| Protected Time Remaining | Sensor | Minutes until protected session expires |
-| Plex Time Remaining | Sensor | Minutes until Plex session expires |
+| Access | Switch | Toggle the gate's external access |
+| Default Duration | Number | Session length when the switch is turned on (1-hour increments, 1-hour minimum) |
+| Max Hours | Number | Ceiling on session length — clamps Default Duration and any active session if lowered |
+| Time Remaining | Sensor | Minutes until the current session expires |
+| ForwardAuth URL | Sensor | The `/auth/<gate_id>` URL to wire into Traefik |
+| Add 1 Hour | Button | Extends the current session by one hour (or starts a fresh 1-hour session if off) |
+| Set to Max | Button | Starts a session at exactly the gate's configured Max Hours, from now |
 
 ## Installation via HACS
 
@@ -25,41 +28,32 @@ A standalone aiohttp HTTP server listens on a configurable port (default `8082`)
    `https://github.com/gromlab/ha-traefik-gate`
 2. Install **Traefik Gate** from HACS.
 3. Restart Home Assistant.
-4. Add the integration via **Settings → Integrations → Add Integration → Traefik Gate**.
+4. Add the integration via **Settings → Integrations → Add Integration → Traefik Gate** — this step only sets the ForwardAuth listen port. The port can be changed later via **Settings → Integrations → Traefik Gate → Configure**, without removing and re-adding anything.
 
-## Configuration
+## Setting up a gate
 
-| Field | Default | Description |
-|---|---|---|
-| ForwardAuth listen port | `8082` | Port the ForwardAuth HTTP server binds to |
-| Protected default hours | `1` | Session length for the protected profile |
-| Protected min/max/step | `1` / `24` / `1` | Bounds for the duration number entity |
-| Plex default hours | `24` | Session length for the Plex profile |
-| Plex min/max/step | `24` / `168` / `24` | Bounds for the duration number entity |
-
-## Traefik middleware
-
-Update your ForwardAuth middleware URLs from the old Docker service to the HA host:
+1. On the Traefik Gate integration page, add a new gate (gates appear as HA "services"/subentries on the integration's card).
+2. Fill in a name, default session duration, and max hours.
+3. Once created, find the gate's **ForwardAuth URL** sensor for its `/auth/<gate_id>` address.
+4. Add that URL to a Traefik ForwardAuth middleware pointed at your Home Assistant host — this integration produces the URL but does not touch Traefik's config itself, so this step is manual:
 
 ```yaml
 http:
   middlewares:
-    protected-gate:
+    <gate-name>-gate:
       forwardAuth:
-        address: "http://<HA_HOST>:8082/auth/protected"
-        trustForwardHeader: true
-
-    plex-gate:
-      forwardAuth:
-        address: "http://<HA_HOST>:8082/auth/plex"
+        address: "http://<HA_HOST>:<port>/auth/<gate_id>"
         trustForwardHeader: true
 ```
 
 Replace `<HA_HOST>` with your Home Assistant VM's hostname or IP address.
 
-## Migrating from Docker traefik-gate
+### Renaming a gate is not supported
 
-1. Install and configure this integration.
-2. Verify ForwardAuth is working via the `/healthz` endpoint: `curl http://<HA_HOST>:8082/healthz`
-3. Update Traefik middleware config to point to the new address.
-4. Remove the `traefik-gate` Docker service from FROST.
+A gate's name is fixed at creation and cannot be edited afterward — only its Default Duration and Max Hours can be changed. This is deliberate: the gate's internal ID (used in its entity IDs and its `/auth/<gate_id>` URL) is derived from the name at creation time and never changes, so allowing a rename would either break existing entity IDs and the Traefik URL, or leave the display name mismatched from the URL. **To rename a gate, delete it and create a new one with the desired name.** This generates a new `/auth/<gate_id>` URL, so you'll need to re-point the Traefik ForwardAuth middleware for that gate at the new address — the same manual step required when setting up any new gate.
+
+## Upgrading from v1
+
+If you're upgrading from a version with the two original hardcoded gates (Protected, Plex), they migrate automatically — no action needed. Their entity IDs and ForwardAuth URLs (`/auth/protected`, `/auth/plex`) stay exactly the same, so no Traefik config changes are required for them. Only gates added after upgrading need new Traefik middleware entries.
+
+One behavior change to be aware of: Plex's Default Duration number previously stepped in 24-hour increments (minimum 24 hours). After upgrading, it steps in 1-hour increments like every other gate, since duration granularity is no longer configurable per gate — it's a global 1-hour floor and step for all gates.

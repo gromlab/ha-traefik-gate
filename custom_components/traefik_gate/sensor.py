@@ -1,14 +1,15 @@
 """Sensor entities for Traefik Gate — time remaining and ForwardAuth URLs."""
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import GateManager
-from .const import DOMAIN, PROFILE_PROTECTED, PROFILE_PLEX
+from .const import DOMAIN
 
 
 async def async_setup_entry(
@@ -18,40 +19,35 @@ async def async_setup_entry(
 ) -> None:
     data = hass.data[DOMAIN][entry.entry_id]
     manager: GateManager = data["manager"]
+    gate_subentry_map: dict[str, str] = data["gate_subentry_map"]
     local_ip: str = data["local_ip"]
     port: int = data["port"]
 
-    async_add_entities([
-        TraefikGateTimerSensor(manager, entry, PROFILE_PROTECTED,
-                               "Protected Time Remaining"),
-        TraefikGateTimerSensor(manager, entry, PROFILE_PLEX,
-                               "Plex Time Remaining"),
-        TraefikGateUrlSensor(entry, PROFILE_PROTECTED,
-                             "Protected ForwardAuth URL",
-                             f"http://{local_ip}:{port}/auth/protected"),
-        TraefikGateUrlSensor(entry, PROFILE_PLEX,
-                             "Plex ForwardAuth URL",
-                             f"http://{local_ip}:{port}/auth/plex"),
-    ])
+    for gate_id in manager.gates:
+        async_add_entities(
+            [
+                TraefikGateTimerSensor(manager, entry, gate_id),
+                TraefikGateUrlSensor(
+                    entry, gate_id, f"http://{local_ip}:{port}/auth/{gate_id}"
+                ),
+            ],
+            config_subentry_id=gate_subentry_map[gate_id],
+        )
 
 
 class TraefikGateTimerSensor(SensorEntity):
     _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "Time Remaining"
     _attr_native_unit_of_measurement = "min"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_icon = "mdi:timer"
 
-    def __init__(
-        self,
-        manager: GateManager,
-        entry: ConfigEntry,
-        profile: str,
-        name: str,
-    ) -> None:
+    def __init__(self, manager: GateManager, entry: ConfigEntry, gate_id: str) -> None:
         self._manager = manager
-        self._profile = profile
-        self._attr_name = name
-        self._attr_unique_id = f"{entry.entry_id}_{profile}_remaining"
+        self._gate_id = gate_id
+        self._attr_unique_id = f"{entry.entry_id}_{gate_id}_remaining"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, gate_id)})
 
     async def async_added_to_hass(self) -> None:
         self._manager.register_listener(self._on_state_change)
@@ -65,25 +61,21 @@ class TraefikGateTimerSensor(SensorEntity):
 
     @property
     def native_value(self) -> int:
-        return self._manager.remaining_minutes(self._profile)
+        return self._manager.remaining_minutes(self._gate_id)
 
 
 class TraefikGateUrlSensor(SensorEntity):
-    """Static diagnostic sensor showing the ForwardAuth URL for a profile."""
+    """Static diagnostic sensor showing the ForwardAuth URL for a gate."""
 
     _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "ForwardAuth URL"
     _attr_icon = "mdi:link"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(
-        self,
-        entry: ConfigEntry,
-        profile: str,
-        name: str,
-        url: str,
-    ) -> None:
-        self._attr_name = name
-        self._attr_unique_id = f"{entry.entry_id}_{profile}_url"
+    def __init__(self, entry: ConfigEntry, gate_id: str, url: str) -> None:
+        self._attr_unique_id = f"{entry.entry_id}_{gate_id}_url"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, gate_id)})
         self._url = url
 
     @property

@@ -1,0 +1,62 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Traefik Gate",
+        "description": "Configure the ForwardAuth HTTP listener. Add gates afterward from this integration's page.",
+        "data": {
+          "listen_port": "ForwardAuth listen port"
+        }
+      }
+    },
+    "error": {
+      "port_in_use": "Port is already in use",
+      "invalid_port": "Port must be between 1024 and 65535"
+    },
+    "abort": {
+      "already_configured": "Traefik Gate is already configured"
+    }
+  },
+  "config_subentries": {
+    "gate": {
+      "title": "Gate",
+      "step": {
+        "user": {
+          "title": "Add a Gate",
+          "description": "Define a new access gate. Its name cannot be changed later — to rename a gate, delete it and create a new one.",
+          "data": {
+            "name": "Gate name",
+            "default_hours": "Default session hours",
+            "max_hours": "Maximum session hours"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit Gate",
+          "description": "The gate's name cannot be changed here. To rename a gate, delete it and create a new one.",
+          "data": {
+            "default_hours": "Default session hours",
+            "max_hours": "Maximum session hours"
+          }
+        }
+      },
+      "error": {
+        "default_exceeds_max": "Default duration cannot exceed max hours",
+        "name_required": "Gate name is required"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Traefik Gate Options",
+        "description": "Change the ForwardAuth listen port.",
+        "data": {
+          "listen_port": "ForwardAuth listen port"
+        }
+      }
+    },
+    "error": {
+      "port_in_use": "Port is already in use"
+    }
+  }
+}
