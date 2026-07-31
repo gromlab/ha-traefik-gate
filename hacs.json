@@ -1,4 +1,5 @@
 {
   "name": "Traefik Gate",
-  "category": "integration"
+  "category": "integration",
+  "homeassistant": "2025.7.0"
 }

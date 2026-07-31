@@ -20,8 +20,7 @@ class ForwardAuthServer:
 
     async def start(self) -> None:
         app = web.Application()
-        app.router.add_get("/auth/protected", self._handle_protected)
-        app.router.add_get("/auth/plex", self._handle_plex)
+        app.router.add_get("/auth/{gate_id}", self._handle_gate)
         app.router.add_get("/healthz", self._handle_healthz)
 
         self._runner = web.AppRunner(app, access_log=None)
@@ -38,23 +37,22 @@ class ForwardAuthServer:
     async def _handle_healthz(self, request: web.Request) -> web.Response:
         return web.Response(text="ok")
 
-    async def _handle_protected(self, request: web.Request) -> web.Response:
-        return self._auth(request, "protected")
-
-    async def _handle_plex(self, request: web.Request) -> web.Response:
-        return self._auth(request, "plex")
-
-    def _auth(self, request: web.Request, profile: str) -> web.Response:
+    async def _handle_gate(self, request: web.Request) -> web.Response:
         # LAN/Tailscale bypass is handled entirely at the Traefik routing layer
         # (a higher-priority ClientIP()-matched router with no gate middleware) --
         # this handler is only ever called for traffic Traefik has already
         # classified as external, and never needs to determine client origin
         # itself. See the gromlab Traefik router config for the routing split.
+        gate_id = request.match_info["gate_id"]
         client_ip = request.remote or "unknown"
-        allowed = self._manager.check(profile)
-        if allowed:
-            _LOGGER.debug("auth profile=%s client=%s decision=allow", profile, client_ip)
+
+        if not self._manager.has_gate(gate_id):
+            _LOGGER.debug("auth gate=%s client=%s decision=unknown", gate_id, client_ip)
+            return web.Response(status=404, text="unknown gate")
+
+        if self._manager.check(gate_id):
+            _LOGGER.debug("auth gate=%s client=%s decision=allow", gate_id, client_ip)
             return web.Response(status=200, text="ok")
 
-        _LOGGER.debug("auth profile=%s client=%s decision=deny", profile, client_ip)
+        _LOGGER.debug("auth gate=%s client=%s decision=deny", gate_id, client_ip)
         return web.Response(status=403, text="blocked")
