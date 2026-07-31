@@ -1,15 +1,20 @@
 """Sensor entities for Traefik Gate — time remaining and ForwardAuth URLs."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_time_interval
 
 from . import GateManager
 from .const import DOMAIN
+
+TICK_INTERVAL = timedelta(minutes=1)
 
 
 async def async_setup_entry(
@@ -51,12 +56,23 @@ class TraefikGateTimerSensor(SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         self._manager.register_listener(self._on_state_change)
+        # remaining_minutes() ticks down on its own between manager mutations
+        # (turn on/off, extend, set-to-max already push via _notify()) — this
+        # is what makes the displayed value actually count down minute to
+        # minute instead of sitting frozen at whatever it was on last change.
+        self.async_on_remove(
+            async_track_time_interval(self.hass, self._on_tick, TICK_INTERVAL)
+        )
 
     async def async_will_remove_from_hass(self) -> None:
         self._manager.unregister_listener(self._on_state_change)
 
     @callback
     def _on_state_change(self) -> None:
+        self.async_write_ha_state()
+
+    @callback
+    def _on_tick(self, now) -> None:  # noqa: ANN001
         self.async_write_ha_state()
 
     @property
