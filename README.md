@@ -1,6 +1,8 @@
 # ha-traefik-gate
 
-Home Assistant custom integration that replaces the `traefik-gate` Docker service with native HA entities and a built-in ForwardAuth HTTP listener.
+**Status: first beta (v1.0.0-beta).**
+
+Home Assistant custom integration that acts as a drawbridge for your Traefik reverse proxy: flip a switch to let external traffic through to something for a while, and it locks itself back down when the timer runs out.
 
 ## What it does
 
@@ -52,8 +54,8 @@ Replace `<HA_HOST>` with your Home Assistant VM's hostname or IP address.
 
 A gate's name is fixed at creation and cannot be edited afterward — only its Default Duration and Max Hours can be changed. This is deliberate: the gate's internal ID (used in its entity IDs and its `/auth/<gate_id>` URL) is derived from the name at creation time and never changes, so allowing a rename would either break existing entity IDs and the Traefik URL, or leave the display name mismatched from the URL. **To rename a gate, delete it and create a new one with the desired name.** This generates a new `/auth/<gate_id>` URL, so you'll need to re-point the Traefik ForwardAuth middleware for that gate at the new address — the same manual step required when setting up any new gate.
 
-## Upgrading from v1
+## Upgrading from an earlier install
 
-If you're upgrading from a version with the two original hardcoded gates (Protected, Plex), they migrate automatically — no action needed. Their entity IDs and ForwardAuth URLs (`/auth/protected`, `/auth/plex`) stay exactly the same, so no Traefik config changes are required for them. Only gates added after upgrading need new Traefik middleware entries.
+If your existing install has the two original hardcoded gates (Protected, Plex), they migrate automatically — no action needed. Their entity IDs and ForwardAuth URLs (`/auth/protected`, `/auth/plex`) stay exactly the same, so no Traefik config changes are required for them. Only gates added after upgrading need new Traefik middleware entries.
 
 One behavior change to be aware of: Plex's Default Duration number previously stepped in 24-hour increments (minimum 24 hours). After upgrading, it steps in 1-hour increments like every other gate, since duration granularity is no longer configurable per gate — it's a global 1-hour floor and step for all gates.
