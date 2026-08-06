@@ -10,6 +10,16 @@ Define as many timer-based access gates as you need — each one an HA switch Tr
 
 A standalone aiohttp HTTP server listens on a configurable port (default `8082`) and responds to Traefik ForwardAuth calls at `/auth/<gate_id>` — one URL per gate.
 
+### Response behavior
+
+| Situation | Status | Body |
+|---|---|---|
+| Gate open (switch on, session active) | `200` | `ok` |
+| Gate closed (switch off, or session expired) | `404` | `404 page not found` |
+| `gate_id` not recognized | `404` | `404 page not found` |
+
+Denied requests deliberately mimic Traefik's own native response for a hostname with no router at all (same status, body, and `Content-Type`/`X-Content-Type-Options` headers) rather than returning an explicit `403`/"blocked". Since Traefik passes a ForwardAuth failure response through to the client verbatim, this means an external prober can't distinguish "this service is gated off right now" from "no such service exists" — closing off a way to enumerate real services from outside. (Since v1.0.1-beta; earlier versions returned `403`/"blocked" and `404`/"unknown gate".)
+
 ## Entities
 
 Every gate gets the same standard bundle, grouped under one HA device named after the gate:
