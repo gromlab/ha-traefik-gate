@@ -12,6 +12,17 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+def _not_found_response() -> web.Response:
+    # Mimics Traefik's own native "no router matched" response byte-for-byte,
+    # so a gated-off service is indistinguishable from one that doesn't exist.
+    return web.Response(
+        status=404,
+        text="404 page not found\n",
+        content_type="text/plain",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
 class ForwardAuthServer:
     def __init__(self, manager: GateManager, port: int) -> None:
         self._manager = manager
@@ -48,11 +59,11 @@ class ForwardAuthServer:
 
         if not self._manager.has_gate(gate_id):
             _LOGGER.debug("auth gate=%s client=%s decision=unknown", gate_id, client_ip)
-            return web.Response(status=404, text="unknown gate")
+            return _not_found_response()
 
         if self._manager.check(gate_id):
             _LOGGER.debug("auth gate=%s client=%s decision=allow", gate_id, client_ip)
             return web.Response(status=200, text="ok")
 
         _LOGGER.debug("auth gate=%s client=%s decision=deny", gate_id, client_ip)
-        return web.Response(status=403, text="blocked")
+        return _not_found_response()
